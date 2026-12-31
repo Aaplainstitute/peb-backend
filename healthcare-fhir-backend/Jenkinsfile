@@ -1,0 +1,215 @@
+
+pipeline {
+
+    agent any
+
+    tools {
+        jdk 'JDK21'
+        maven 'Maven3'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+
+    environment {
+        DOCKER_IMAGE = 'healthcare-fhir-backend'
+        DOCKERHUB_NAMESPACE = 'aapla'
+        SONAR_PROJECT_KEY = 'healthcare-fhir-backend'
+    }
+
+    stages {
+
+        // STAGE 1: Checkout source code from GitHub
+        stage('Git Checkout') {
+            steps {
+                git branch: 'main',
+                    credentialsId: 'github-credentials',
+                    url: 'https://github.com/aplainstitute/peb-backend.git'
+
+                script {
+                    env.GIT_COMMIT_SHORT = sh(
+                        script: 'git rev-parse --short HEAD',
+                        returnStdout: true
+                    ).trim()
+
+                    echo "Building commit: ${env.GIT_COMMIT_SHORT}"
+                }
+            }
+        }
+
+        // STAGE 2: Maven build and unit testing
+        stage('Maven Build & Test') {
+            steps {
+                sh '''
+                    java -version
+                    mvn -version
+                    mvn -B clean verify
+                '''
+            }
+            post {
+                always {
+                    junit(
+                        testResults: '**/target/surefire-reports/*.xml',
+                        allowEmptyResults: true
+                    )
+                }
+            }
+        }
+
+        // STAGE 3: OWASP dependency vulnerability scanning
+        stage('OWASP Dependency Check') {
+            steps {
+                sh 'mkdir -p reports'
+
+                dependencyCheck(
+                    odcInstallation: 'Dependency-Check',
+                    nvdCredentialsId: 'nvd-api-key',
+                    additionalArguments: '''
+                        --scan .
+                        --format XML
+                        --format HTML
+                        --out reports
+                        --exclude "**/.git/**"
+                        --exclude "**/target/**"
+                    '''
+                )
+
+                dependencyCheckPublisher(
+                    pattern: 'reports/dependency-check-report.xml',
+                    failedTotalHigh: 1,
+                    failedTotalCritical: 1,
+                    stopBuild: true
+                )
+            }
+        }
+
+        // STAGE 4: SonarQube source code analysis
+        stage('SonarQube Analysis') {
+            steps {
+                withSonarQubeEnv('SonarQube') {
+                    sh '''
+                        mvn -B sonar:sonar \
+                        -Dsonar.projectKey=healthcare-fhir-backend \
+                        -Dsonar.projectName=healthcare-fhir-backend
+                    '''
+                }
+            }
+        }
+
+        // STAGE 5: SonarQube quality gate validation
+        stage('SonarQube Quality Gate') {
+            steps {
+                timeout(time: 10, unit: 'MINUTES') {
+                    script {
+                        def qualityGate = waitForQualityGate(
+                            abortPipeline: true
+                        )
+
+                        echo "SonarQube Quality Gate: ${qualityGate.status}"
+                    }
+                }
+            }
+        }
+
+        // STAGE 6: Build Docker image
+        stage('Docker Image Build') {
+            steps {
+                script {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'dockerhub-credentials',
+                            usernameVariable: 'DOCKER_USER',
+                            passwordVariable: 'DOCKER_PASSWORD'
+                        )
+                    ]) {
+                        env.IMAGE_REPO =
+                            "${DOCKER_USER}/healthcare-fhir-backend"
+                    }
+
+                    env.IMAGE_TAG = "${BUILD_NUMBER}"
+
+                    sh """
+                        docker build \
+                        -t ${IMAGE_REPO}:${IMAGE_TAG} \
+                        -t ${IMAGE_REPO}:latest .
+                    """
+
+                    echo "Docker image built: ${IMAGE_REPO}:${IMAGE_TAG}"
+                }
+            }
+        }
+
+        // STAGE 7: Trivy image vulnerability scanning
+        stage('Trivy Image Scan') {
+            steps {
+                sh """
+                    trivy image \
+                    --severity HIGH,CRITICAL \
+                    --ignore-unfixed \
+                    --exit-code 1 \
+                    ${IMAGE_REPO}:${IMAGE_TAG}
+                """
+            }
+        }
+
+        // STAGE 8: Push image to Docker Hub
+        stage('Push Image to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_PASSWORD'
+                    )
+                ]) {
+                    sh '''
+                        echo "$DOCKER_PASSWORD" | docker login \
+                        --username "$DOCKER_USER" \
+                        --password-stdin
+
+                        docker push ${IMAGE_REPO}:${IMAGE_TAG}
+                        docker push ${IMAGE_REPO}:latest
+
+                        docker logout
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts(
+                artifacts: 'reports/**',
+                allowEmptyArchive: true
+            )
+
+            echo 'Jenkins pipeline execution completed.'
+        }
+
+        success {
+            echo '''
+                SUCCESS: DevSecOps pipeline completed.
+                Maven build and tests passed.
+                OWASP dependency scan passed.
+                SonarQube quality gate passed.
+                Trivy image scan passed.
+                Docker image pushed to Docker Hub.
+            '''
+        }
+
+        failure {
+            echo '''
+                FAILURE: DevSecOps pipeline failed.
+                Check the failed stage in Jenkins Console Output.
+            '''
+        }
+
+        cleanup {
+            deleteDir()
+        }
+    }
+}
