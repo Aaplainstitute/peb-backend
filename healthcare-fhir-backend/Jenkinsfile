@@ -27,7 +27,7 @@ pipeline {
             steps {
                 git branch: 'main',
                     credentialsId: 'github-credentials',
-                    url: 'https://github.com/aplainstitute/peb-backend.git'
+                    url: 'https://github.com/Aaplainstitute/peb-backend.git'
 
                 script {
                     env.GIT_COMMIT_SHORT = sh(
