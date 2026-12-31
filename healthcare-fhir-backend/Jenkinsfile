@@ -15,8 +15,11 @@ pipeline {
     }
 
     environment {
+        APP_DIR = 'healthcare-fhir-backend'
+
         DOCKER_IMAGE = 'healthcare-fhir-backend'
         DOCKERHUB_NAMESPACE = 'aapla'
+
         SONAR_PROJECT_KEY = 'healthcare-fhir-backend'
     }
 
@@ -40,45 +43,73 @@ pipeline {
             }
         }
 
-        // STAGE 2: Maven build and unit testing
-        stage('Maven Build & Test') {
+        // STAGE 2: Verify project structure
+        stage('Verify Project Structure') {
             steps {
                 sh '''
-                    java -version
-                    mvn -version
-                    mvn -B clean verify
+                    echo "Jenkins workspace:"
+                    pwd
+
+                    echo "Application directory:"
+                    ls -la healthcare-fhir-backend/
+
+                    test -f healthcare-fhir-backend/pom.xml
+                    test -f healthcare-fhir-backend/Dockerfile
+
+                    echo "Required application files found."
                 '''
             }
+        }
+
+        // STAGE 3: Maven build and unit testing
+        stage('Maven Build & Test') {
+            steps {
+                dir("${APP_DIR}") {
+                    sh '''
+                        echo "Java version:"
+                        java -version
+
+                        echo "Maven version:"
+                        mvn -version
+
+                        echo "Building application and running tests..."
+                        mvn -B clean verify
+                    '''
+                }
+            }
+
             post {
                 always {
                     junit(
-                        testResults: '**/target/surefire-reports/*.xml',
+                        testResults: 'healthcare-fhir-backend/target/surefire-reports/*.xml',
                         allowEmptyResults: true
                     )
                 }
             }
         }
 
-        // STAGE 3: OWASP dependency vulnerability scanning
+        // STAGE 4: OWASP dependency vulnerability scanning
         stage('OWASP Dependency Check') {
             steps {
-                sh 'mkdir -p reports'
+                dir("${APP_DIR}") {
+                    sh 'mkdir -p reports'
 
-                dependencyCheck(
-                    odcInstallation: 'Dependency-Check',
-                    nvdCredentialsId: 'nvd-api-key',
-                    additionalArguments: '''
-                        --scan .
-                        --format XML
-                        --format HTML
-                        --out reports
-                        --exclude "**/.git/**"
-                        --exclude "**/target/**"
-                    '''
-                )
+                    dependencyCheck(
+                        odcInstallation: 'Dependency-Check',
+                        nvdCredentialsId: 'nvd-api-key',
+                        additionalArguments: '''
+                            --scan .
+                            --format XML
+                            --format HTML
+                            --out reports
+                            --exclude "**/.git/**"
+                            --exclude "**/target/**"
+                        '''
+                    )
+                }
 
                 dependencyCheckPublisher(
-                    pattern: 'reports/dependency-check-report.xml',
+                    pattern: 'healthcare-fhir-backend/reports/dependency-check-report.xml',
                     failedTotalHigh: 1,
                     failedTotalCritical: 1,
                     stopBuild: true
@@ -86,20 +117,22 @@ pipeline {
             }
         }
 
-        // STAGE 4: SonarQube source code analysis
+        // STAGE 5: SonarQube source code analysis
         stage('SonarQube Analysis') {
             steps {
-                withSonarQubeEnv('SonarQube') {
-                    sh '''
-                        mvn -B sonar:sonar \
-                        -Dsonar.projectKey=healthcare-fhir-backend \
-                        -Dsonar.projectName=healthcare-fhir-backend
-                    '''
+                dir("${APP_DIR}") {
+                    withSonarQubeEnv('SonarQube') {
+                        sh '''
+                            mvn -B sonar:sonar \
+                            -Dsonar.projectKey=healthcare-fhir-backend \
+                            -Dsonar.projectName=healthcare-fhir-backend
+                        '''
+                    }
                 }
             }
         }
 
-        // STAGE 5: SonarQube quality gate validation
+        // STAGE 6: SonarQube quality gate validation
         stage('SonarQube Quality Gate') {
             steps {
                 timeout(time: 10, unit: 'MINUTES') {
@@ -114,7 +147,7 @@ pipeline {
             }
         }
 
-        // STAGE 6: Build Docker image
+        // STAGE 7: Build Docker image
         stage('Docker Image Build') {
             steps {
                 script {
@@ -126,23 +159,25 @@ pipeline {
                         )
                     ]) {
                         env.IMAGE_REPO =
-                            "${DOCKER_USER}/healthcare-fhir-backend"
+                            "${DOCKER_USER}/${DOCKER_IMAGE}"
                     }
 
                     env.IMAGE_TAG = "${BUILD_NUMBER}"
 
-                    sh """
-                        docker build \
-                        -t ${IMAGE_REPO}:${IMAGE_TAG} \
-                        -t ${IMAGE_REPO}:latest .
-                    """
+                    dir("${APP_DIR}") {
+                        sh """
+                            docker build \
+                            -t ${IMAGE_REPO}:${IMAGE_TAG} \
+                            -t ${IMAGE_REPO}:latest .
+                        """
+                    }
 
                     echo "Docker image built: ${IMAGE_REPO}:${IMAGE_TAG}"
                 }
             }
         }
 
-        // STAGE 7: Trivy image vulnerability scanning
+        // STAGE 8: Trivy image vulnerability scanning
         stage('Trivy Image Scan') {
             steps {
                 sh """
@@ -155,7 +190,7 @@ pipeline {
             }
         }
 
-        // STAGE 8: Push image to Docker Hub
+        // STAGE 9: Push image to Docker Hub
         stage('Push Image to Docker Hub') {
             steps {
                 withCredentials([
@@ -170,8 +205,8 @@ pipeline {
                         --username "$DOCKER_USER" \
                         --password-stdin
 
-                        docker push ${IMAGE_REPO}:${IMAGE_TAG}
-                        docker push ${IMAGE_REPO}:latest
+                        docker push "$IMAGE_REPO:$IMAGE_TAG"
+                        docker push "$IMAGE_REPO:latest"
 
                         docker logout
                     '''
@@ -181,9 +216,10 @@ pipeline {
     }
 
     post {
+
         always {
             archiveArtifacts(
-                artifacts: 'reports/**',
+                artifacts: 'healthcare-fhir-backend/reports/**',
                 allowEmptyArchive: true
             )
 
@@ -193,6 +229,7 @@ pipeline {
         success {
             echo '''
                 SUCCESS: DevSecOps pipeline completed.
+
                 Maven build and tests passed.
                 OWASP dependency scan passed.
                 SonarQube quality gate passed.
@@ -204,6 +241,7 @@ pipeline {
         failure {
             echo '''
                 FAILURE: DevSecOps pipeline failed.
+
                 Check the failed stage in Jenkins Console Output.
             '''
         }
