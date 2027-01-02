@@ -96,7 +96,8 @@ pipeline {
                 dir("${APP_DIR}") {
                     withSonarQubeEnv('SonarQube') {
                         sh '''
-                            mvn -B sonar:sonar \
+                             mvn -B clean verify \
+                             org.sonarsource.scanner.maven:sonar-maven-plugin:5.0.0.4389:sonar \
                             -Dsonar.projectKey=healthcare-fhir-backend \
                             -Dsonar.projectName=healthcare-fhir-backend
                         '''
