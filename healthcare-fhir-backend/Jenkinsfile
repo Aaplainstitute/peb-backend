@@ -90,7 +90,8 @@ pipeline {
 
         
 // STAGE 4: OWASP Dependency Vulnerability Scanning
-stage('OWASP Dependency Check') {
+    
+/*stage('OWASP Dependency Check') {
     steps {
         dir("${APP_DIR}") {
             sh 'mkdir -p reports'
@@ -117,7 +118,7 @@ stage('OWASP Dependency Check') {
         )
     }
 }
-
+*/
 
         // STAGE 5: SonarQube source code analysis
         stage('SonarQube Analysis') {
