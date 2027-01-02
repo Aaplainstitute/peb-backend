@@ -82,7 +82,7 @@ pipeline {
                 always {
                     junit(
                         testResults: 'healthcare-fhir-backend/target/surefire-reports/*.xml',
-                        allowEmptyResults: true
+                        skipPublishingChecks: true
                     )
                 }
             }
