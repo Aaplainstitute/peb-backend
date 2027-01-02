@@ -161,7 +161,7 @@ pipeline {
                     --exit-code 0 \
                     --format table \
                     aapla/healthcare-fhir-backend:${BUILD_NUMBER}
-                    ${IMAGE_REPO}:${IMAGE_TAG}
+                    
                 """
 
                 echo "Trivy scan completed. Review HIGH and CRITICAL vulnerabilities."
