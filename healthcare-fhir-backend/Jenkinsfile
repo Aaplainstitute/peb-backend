@@ -98,8 +98,8 @@ pipeline {
                         sh '''
                              mvn -B clean verify \
                              org.sonarsource.scanner.maven:sonar-maven-plugin:5.0.0.4389:sonar \
-                            -Dsonar.projectKey=healthcare-fhir-backend \
-                            -Dsonar.projectName=healthcare-fhir-backend
+                            -Dsonar.projectKey=peb-backend \
+                            -Dsonar.projectName=peb-backend
                         '''
                     }
                 }
