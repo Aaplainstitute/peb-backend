@@ -88,34 +88,36 @@ pipeline {
             }
         }
 
-        // STAGE 4: OWASP dependency vulnerability scanning
-        stage('OWASP Dependency Check') {
-            steps {
-                dir("${APP_DIR}") {
-                    sh 'mkdir -p reports'
+        
+// STAGE 4: OWASP Dependency Vulnerability Scanning
+stage('OWASP Dependency Check') {
+    steps {
+        dir("${APP_DIR}") {
+            sh 'mkdir -p reports'
 
-                    dependencyCheck(
-                        odcInstallation: 'Dependency-Check',
-                        nvdCredentialsId: 'nvd-api-key',
-                        additionalArguments: '''
-                            --scan .
-                            --format XML
-                            --format HTML
-                            --out reports
-                            --exclude "**/.git/**"
-                            --exclude "**/target/**"
-                        '''
-                    )
-                }
-
-                dependencyCheckPublisher(
-                    pattern: 'healthcare-fhir-backend/reports/dependency-check-report.xml',
-                    failedTotalHigh: 1,
-                    failedTotalCritical: 1,
-                    stopBuild: true
-                )
-            }
+            dependencyCheck(
+                odcInstallation: 'Dependency-Check',
+                nvdCredentialsId: 'nvd-api-key',
+                additionalArguments: '''
+                    --scan .
+                    --format XML
+                    --format HTML
+                    --out reports
+                    --exclude "**/.git/**"
+                    --exclude "**/target/**"
+                '''
+            )
         }
+
+        dependencyCheckPublisher(
+            pattern: "${APP_DIR}/reports/dependency-check-report.xml",
+            failedTotalHigh: 1,
+            failedTotalCritical: 1,
+            stopBuild: true
+        )
+    }
+}
+
 
         // STAGE 5: SonarQube source code analysis
         stage('SonarQube Analysis') {
